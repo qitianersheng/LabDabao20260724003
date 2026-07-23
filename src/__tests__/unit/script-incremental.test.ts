@@ -57,6 +57,53 @@ const makeFeeder = (dir: string, sink: IncrementalScriptCaseRequest[], trace = n
     enqueue: (r) => sink.push(r),
   });
 
+describe('createIncrementalScriptFeeder · onEnqueued 实时回调（脚本沉淀可见性）', () => {
+  it('成功入队后带权威 caseId 触发 onEnqueued', () => {
+    withProject([REGRESSION_CASE], (dir) => {
+      const enqueued: string[] = [];
+      const feeder = createIncrementalScriptFeeder({
+        projectPath: dir, taskName: '任务', env: 'local', runStartMs: 1000,
+        trace: new ScriptTraceCollector(0),
+        enqueue: () => {},
+        onEnqueued: (id) => enqueued.push(id),
+      });
+      feeder.feedText('@@RESULT {"id":"TC-001","status":"pass"}\n');
+      assert.deepEqual(enqueued, ['TC-001']);
+    });
+  });
+
+  it('不入队的用例(非 pass / 非回归 / via:script)不触发回调', () => {
+    withProject([REGRESSION_CASE, PLAIN_CASE], (dir) => {
+      const enqueued: string[] = [];
+      const feeder = createIncrementalScriptFeeder({
+        projectPath: dir, taskName: '任务', env: 'local', runStartMs: 1000,
+        trace: new ScriptTraceCollector(0),
+        enqueue: () => {},
+        onEnqueued: (id) => enqueued.push(id),
+      });
+      feeder.feedText('@@RESULT {"id":"TC-001","status":"fail"}\n');
+      feeder.feedText('@@RESULT {"id":"TC-002","status":"pass"}\n');
+      feeder.feedText('@@RESULT {"id":"TC-001","status":"pass","via":"script"}\n');
+      assert.deepEqual(enqueued, [], '一条都不该触发');
+    });
+  });
+
+  it('同 id 只回调一次（与入队去重口径一致）', () => {
+    withProject([REGRESSION_CASE], (dir) => {
+      const enqueued: string[] = [];
+      const feeder = createIncrementalScriptFeeder({
+        projectPath: dir, taskName: '任务', env: 'local', runStartMs: 1000,
+        trace: new ScriptTraceCollector(0),
+        enqueue: () => {},
+        onEnqueued: (id) => enqueued.push(id),
+      });
+      feeder.feedText('@@RESULT {"id":"TC-001","status":"pass"}\n');
+      feeder.feedText('@@RESULT {"id":"TC-001","status":"pass"}\n');
+      assert.deepEqual(enqueued, ['TC-001']);
+    });
+  });
+});
+
 describe('createIncrementalScriptFeeder · 入队闸门', () => {
   it('pass 的回归用例 → 入队', () => {
     withProject([REGRESSION_CASE], (dir) => {

@@ -79,6 +79,12 @@ export function createIncrementalScriptFeeder(opts: {
   trace: ScriptTraceCollector;
   /** 注入点(单测用):默认打到真实队列。 */
   enqueue?: (request: IncrementalScriptCaseRequest) => void;
+  /**
+   * 成功入队一条用例的脚本生成后回调(带权威 caseId)。执行流据此实时发帧,让前端看见
+   * 「已触发 N 条回归脚本生成」——不传则纯后台静默(既有行为)。
+   * 只在真正入队后触发:沉淀关闭(enqueue 被替成 no-op)时调用方也不传本回调。
+   */
+  onEnqueued?: (caseId: string) => void;
 }): IncrementalScriptFeeder {
   const enqueue = opts.enqueue ?? enqueueIncrementalScriptCase;
   const caseById = new Map<string, Record<string, unknown>>();
@@ -141,6 +147,7 @@ export function createIncrementalScriptFeeder(opts: {
         traceActions: opts.trace.drainCase(emitted).map((a) => ({ ...a, caseId: id })),
         observedElements: opts.trace.elementsForCase(emitted),
       });
+      opts.onEnqueued?.(id);
     } catch {
       // 入队失败不得拖累执行流
     }
@@ -206,6 +213,12 @@ export function wrapExecutionStream(
   // --output-dir),不给根就一个元素都收不到(2026-07-17 真机实测的初版失效原因)。
   const traceCollector = new ScriptTraceCollector(opts.runStartMs, opts.traceRedactions ?? [], opts.projectPath);
   const deposit = opts.depositScripts !== false;
+  // 脚本沉淀的实时可见:每入队一条,把权威 caseId 攒进 depositIds,pull 里 feedText 之后
+  // 冲成 `script_deposit` 帧发给前端,让执行面板看见「已触发 N 条回归脚本生成」。
+  // 注意时序:帧发在【入队】时刻(执行流内),生成完成在后台队列(往往执行流已关闭),
+  // 故这里只反映「触发进度」;最终 verified 由脚本卡片轮询 manifest 呈现。
+  const depositIds: string[] = [];
+  let depositCount = 0;
   // 逐条增量沉淀:一条回归用例 pass 就立刻生成它的脚本,不等报告。治「断流全丢」——生成原本
   // 由报告成功门控,执行被网络掐断 → 报告不跑 → 已通过用例的脚本一条都不沉淀。
   const incremental = createIncrementalScriptFeeder({
@@ -217,7 +230,8 @@ export function wrapExecutionStream(
     providerId: opts.providerId,
     runStartMs: opts.runStartMs,
     trace: traceCollector,
-    ...(deposit ? {} : { enqueue: () => {} }),
+    // 沉淀关闭时 enqueue 被替成 no-op,且【不】传 onEnqueued —— 关了就既不生成也不发帧。
+    ...(deposit ? { onEnqueued: (id: string) => depositIds.push(id) } : { enqueue: () => {} }),
   });
   // 轮次守护(仅回归轮次有 roundId,普通任务零影响):收口所有权在服务端 + 心跳活性。
   // 真机事故:轮次收口原本只由前端流消费完后 PATCH——执行中途页面刷新,settle 永远不会
@@ -237,6 +251,12 @@ export function wrapExecutionStream(
         if (done) {
           // 冲刷尾行:最后一条 @@RESULT 可能没有换行结尾,不冲就永远漏掉最后一条用例。
           incremental.finish();
+          // finish 可能刚入队最后一条 → 补发它的 script_deposit 帧(close 前的最后机会)。
+          while (depositIds.length) {
+            const caseId = depositIds.shift()!;
+            depositCount += 1;
+            controller.enqueue(`data: ${JSON.stringify({ type: 'script_deposit', data: JSON.stringify({ caseId, count: depositCount }) })}\n\n`);
+          }
           const paths = artifactPaths(opts.taskName, opts.env, opts.roundId);
           const evidenceAbs = path.join(opts.projectPath, paths.evidenceDir);
           // Evidence 收口: sweep stray screenshots/videos created this run into the
@@ -439,6 +459,12 @@ export function wrapExecutionStream(
               traceCollector.feedText(evt.data || '');
               // 顺序要紧:先喂 trace(把该用例的轨迹/元素收全),再让 feeder 取用。
               incremental.feedText(evt.data || '');
+              // 本次喂入新入队的用例 → 逐条冲成 script_deposit 帧(前端未知帧静默忽略,零风险)。
+              while (depositIds.length) {
+                const caseId = depositIds.shift()!;
+                depositCount += 1;
+                controller.enqueue(`data: ${JSON.stringify({ type: 'script_deposit', data: JSON.stringify({ caseId, count: depositCount }) })}\n\n`);
+              }
             } else if (evt?.type === 'tool_use') {
               try { traceCollector.feedToolUse(JSON.parse(evt.data || '{}')); } catch { /* ignore */ }
             } else if (evt?.type === 'tool_result') {

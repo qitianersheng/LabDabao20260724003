@@ -249,6 +249,12 @@ interface TaskState {
    * 不能因为加了开关就让老任务静默停止沉淀。故所有判定一律写 `!== false`。
    */
   depositScripts?: boolean;
+  /**
+   * 本次执行已触发脚本生成的回归用例 id（瞬态,执行起跑时清空）。服务端每入队一条发
+   * `script_deposit` 帧,前端据此在执行面板实时显示「已触发 N 条回归脚本生成」。
+   * 反映的是【触发进度】—— 生成完成在后台队列,由脚本卡片轮询 manifest 呈现(见 exec-stream)。
+   */
+  scriptDepositCases?: string[];
 }
 const DEFAULT_TASK_STATE: TaskState = {
   stepStatus: { requirement: "idle", cases: "idle", execution: "idle", report: "idle" },
@@ -1473,6 +1479,8 @@ export function InlineTestingPanel() {
   // 执行进度衍生值（放在 casesPreview 之后：总数要回落到 cases.json 用例数）。
   // 进度行「用例 N/总数：标题」→ {第几个, 总数, 标题}（解析逻辑抽成纯函数，已单测）。
   const { idx: execIdx, total: execTotal, title: execCaseTitle } = parseExecProgress(currentCase, casesPreview.length);
+  // 本轮已触发脚本生成的回归用例（script_deposit 帧累积）——执行面板实时显示。
+  const scriptDepositCases = (aId ? taskStates[aId]?.scriptDepositCases : undefined) ?? [];
   // 进度条 %：已判完（=@@RESULT 计数 fourState.total）/ 总数；非执行步用模拟 simPct。
   const execPct =
     runningStep === "execution" && execTotal > 0
@@ -1656,6 +1664,7 @@ export function InlineTestingPanel() {
         currentCase: "",
         caseResults: [],
         circuitBroken: false,
+        scriptDepositCases: [],   // 新一轮执行 → 清空上轮的脚本触发列表
       }));
       // 使用统计：进入执行 = 用例已被批准（手动门控 / 运行任务 / 批量三条路径的汇聚点）。
       // 服务端据此读 cases.json 拍终态快照、对首轮基线做 diff 算采纳率（last-wins，重跑重新快照无害）。
@@ -1830,6 +1839,16 @@ export function InlineTestingPanel() {
                 }
                 return patch;
               });
+            } catch {}
+          } else if (evt.type === "script_deposit") {
+            // 脚本沉淀实时可见：一条回归用例 pass、平台已入队生成它的脚本。累加到本轮触发
+            // 列表(去重),执行面板据此显示「已触发 N 条回归脚本生成」。未知帧旧前端静默忽略。
+            try {
+              const sd = JSON.parse(evt.data || "{}") as { caseId?: string };
+              const cid = typeof sd.caseId === "string" ? sd.caseId : "";
+              if (cid) patchTask(id, (s) => (s.scriptDepositCases?.includes(cid)
+                ? {}
+                : { scriptDepositCases: [...(s.scriptDepositCases ?? []), cid] }));
             } catch {}
           } else if (evt.type === "step_stats") {
             // 使用统计：服务端在步骤干净收尾时补发的节点用时/模型（权威值），写进 TaskState
@@ -2452,6 +2471,24 @@ export function InlineTestingPanel() {
                         </span>
                         <span className="min-w-0 flex-1 truncate text-foreground" title={execCaseTitle || undefined}>
                           {execCaseTitle || t("test.flow.preparing")}
+                        </span>
+                      </div>
+                    )}
+                    {/* 脚本沉淀实时可见：回归用例 pass 即触发生成,这里显示本轮已触发几条 + 是哪些。
+                        仅在开关开启(缺省)且确有触发时出现。反映「触发进度」,生成完成在后台队列,
+                        由报告步的脚本卡片轮询 manifest 呈现(见 exec-stream 时序注释)。 */}
+                    {taskStates[aId ?? ""]?.depositScripts !== false && (scriptDepositCases.length > 0) && (
+                      <div className="mt-2 flex items-start gap-2 rounded-md bg-primary/5 px-2 py-1.5 text-[11px]">
+                        <Terminal size={12} className="mt-0.5 shrink-0 text-primary" />
+                        <span className="min-w-0">
+                          <span className="font-medium text-primary">
+                            {runningStep === "execution"
+                              ? t("test.flow.scriptDepositLive", { n: scriptDepositCases.length })
+                              : t("test.flow.scriptDepositDone", { n: scriptDepositCases.length })}
+                          </span>
+                          <span className="mt-0.5 block break-words font-mono text-[10px] text-muted-foreground">
+                            {scriptDepositCases.join("、")}
+                          </span>
                         </span>
                       </div>
                     )}

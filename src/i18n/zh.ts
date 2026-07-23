@@ -76,6 +76,8 @@ const zh: Record<TranslationKey, string> = {
   'test.execConfirm.depositHint': '关闭后本次执行不生成回归脚本，可省下每条用例约两分钟的生成与验证；该设置会记住,下次执行沿用。',
   'test.flow.depositScriptsOn': '沉淀回归脚本',
   'test.flow.depositScriptsOff': '不沉淀脚本',
+  'test.flow.scriptDepositLive': '正在沉淀回归脚本 · 已触发 {n} 条',
+  'test.flow.scriptDepositDone': '本轮已触发 {n} 条回归脚本生成（后台继续，完成情况见报告的脚本卡片）',
   'test.newTaskModal.importRequired': '请至少导入 用例 或 需求 才能创建任务',
   'test.newTaskModal.casesNeedJson': '用例文件需为合法 JSON（cases.json）',
   'test.newTaskModal.importing': '导入中…',

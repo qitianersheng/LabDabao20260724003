@@ -79,6 +79,8 @@ const en = {
   'test.execConfirm.depositHint': 'Turn off to skip regression-script generation for this run, saving roughly two minutes per case. The choice is remembered for later runs.',
   'test.flow.depositScriptsOn': 'Deposit scripts',
   'test.flow.depositScriptsOff': 'No scripts',
+  'test.flow.scriptDepositLive': 'Depositing regression scripts · {n} triggered',
+  'test.flow.scriptDepositDone': '{n} regression script(s) triggered this run (still generating in background; see the scripts card on the report)',
   'test.newTaskModal.importRequired': 'Import cases or requirements (at least one) to create a task',
   'test.newTaskModal.casesNeedJson': 'The cases file must be valid JSON (cases.json)',
   'test.newTaskModal.importing': 'Importing…',

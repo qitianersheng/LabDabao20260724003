@@ -85,6 +85,8 @@ const zhHK: Record<TranslationKey, string> = {
   'test.execConfirm.depositHint': '關閉後本次執行不生成回歸腳本，可省下每條用例約兩分鐘的生成與驗證；該設定會記住,下次執行沿用。',
   'test.flow.depositScriptsOn': '沉澱回歸腳本',
   'test.flow.depositScriptsOff': '不沉澱腳本',
+  'test.flow.scriptDepositLive': '正在沉澱回歸腳本 · 已觸發 {n} 條',
+  'test.flow.scriptDepositDone': '本輪已觸發 {n} 條回歸腳本生成（後台繼續，完成情況見報告的腳本卡片）',
   'test.newTaskModal.importRequired': '請至少導入 用例 或 需求 才能創建任務',
   'test.newTaskModal.casesNeedJson': '用例文件需為合法 JSON（cases.json）',
   'test.newTaskModal.importing': '導入中…',
